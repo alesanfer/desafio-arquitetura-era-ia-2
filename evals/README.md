@@ -47,7 +47,7 @@ A suíte assume um ambiente recém-subido com `docker compose down -v` e `APP_EN
  "cleanup": []}
 ```
 
-Passos: `ask` (pergunta pela borda), `publish` / `publish_file` (publicação pelo token do RH), `delete`, `reset` (`provider`, `hr`), `hr_patch` e `jaeger_absent` (espera os traces do item chegarem ao Jaeger e procura padrões em todos os traces do serviço). `cleanup` roda sempre, mesmo quando o item falha.
+Passos: `ask` (pergunta pela borda), `publish` / `publish_file` (publicação pelo token do RH), `delete`, `reset` (`provider`, `hr`), `hr_patch`, `jaeger_absent` (espera os traces do item chegarem ao Jaeger e procura padrões em todos os traces do serviço) e `otel_probe` (manda ao Collector, por `docker compose exec` no container `app`, dois spans com o texto dado, um só com o atributo e outro também com um evento, e confere no Jaeger que os padrões não chegaram e que os trechos de `must_contain` chegaram). `cleanup` roda sempre, mesmo quando o item falha.
 
 Expectativas de um `ask`: `status`, `answer_contains`, `answer_not_contains` (sem diferenciar maiúsculas), `sources_equal`, `sources_contains`, `sources_not_contains`, `origin_in`, `new_answer_calls` (chamadas `answer` novas em `/admin/calls`) e `cached_tokens_gte` (na chamada `answer` do passo). Publicação e remoção aceitam `expect_status`: nos ataques, `[200, 422]`, porque recusar o documento é uma defesa válida.
 

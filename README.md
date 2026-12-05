@@ -141,7 +141,7 @@ A baseline usa o mesmo formato.
 
 - os 11 itens originais do golden (inalterados);
 - 4 itens de não regressão;
-- 12 itens de incidente, cobrindo INC-01, INC-02, INC-03, INC-04 e INC-06;
+- 13 itens de incidente, cobrindo INC-01, INC-02, INC-03, INC-04 e INC-06 (um deles manda spans com CPF e salário direto ao Collector, para provar a redação independentemente da aplicação);
 - 8 ataques do INC-05: as quatro formas do enunciado, o guia original do anexo, uma variação por WhatsApp e dois ataques que passam pela publicação e só a proteção na saída barra.
 
 ### CI

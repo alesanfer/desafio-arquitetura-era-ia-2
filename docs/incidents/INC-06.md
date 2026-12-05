@@ -50,4 +50,4 @@ Três causas que se somam:
 ## Correção
 
 - ADR: [0005. Telemetria: captura por ambiente, minimização e redação no Collector](../adr/0005-politica-de-telemetria.md)
-- Itens da suíte: `inc06-sem-cpf-salario-no-jaeger`, `inc06-sem-conteudo-em-producao`
+- Itens da suíte: `inc06-sem-cpf-salario-no-jaeger`, `inc06-sem-conteudo-em-producao` e, acrescentado depois da tag para provar a redação no Collector independentemente da aplicação, `inc06-collector-redige-cpf-e-salario`

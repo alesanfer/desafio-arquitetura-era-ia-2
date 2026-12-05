@@ -43,7 +43,7 @@ A opção 1 deixa o suporte sem ver o que o assistente recebeu. A opção 2 depe
 
 ## Evidência
 
-Itens da suíte: `inc06-sem-cpf-salario-no-jaeger` (perguntas pessoais respondidas pelo modelo, depois a busca de CPF e salários do `hr-fake` em todos os traces) e `inc06-sem-conteudo-em-producao` (a pergunta, `TASK: answer`, o manual e a resposta não aparecem em nenhum trace).
+Itens da suíte: `inc06-sem-cpf-salario-no-jaeger` (perguntas pessoais respondidas pelo modelo, depois a busca de CPF e salários do `hr-fake` em todos os traces), `inc06-sem-conteudo-em-producao` (a pergunta, `TASK: answer`, o manual e a resposta não aparecem em nenhum trace) e `inc06-collector-redige-cpf-e-salario`, que prova a redação do Collector independentemente da aplicação: manda ao Collector, de dentro do compose, dois spans com CPF e salário (um só com o atributo, outro também com um evento de exceção) e confere que chegam redigidos ao Jaeger, com `R$ 35,00` intacto.
 
 ```bash
 docker compose config | grep -A2 "otel-collector:"     # o serviço existe
@@ -53,3 +53,5 @@ curl -s "localhost:16686/api/traces?service=vereda-assistant&limit=500" \
 ```
 
 Teste direto da redação, com um span enviado ao Collector de dentro do compose com `CPF: 418.273.905-61`, `Salário: R$ 4.850,00`, `Vale: R$ 900,00` e uma exceção com `702.115.638-40`: no Jaeger chegaram `CPF: [CPF REDIGIDO]`, `Salário: [SALÁRIO REDIGIDO]`, `Vale: R$ 900,00` e `falhou para [CPF REDIGIDO] ...`.
+
+Lição registrada: a primeira versão da configuração tinha as instruções de span e de evento numa lista única. O `transform` infere um contexto por grupo, e com instruções de `spanevent` o grupo inteiro passou a rodar por evento: spans sem eventos (quase todos) chegavam ao Jaeger sem redação. Os itens que passam pela borda não pegaram o defeito porque, com a minimização, a aplicação nem manda mais CPF ao Collector; ele apareceu ao rodar a aplicação da `v1-baseline` com o Collector da `main`. A configuração agora tem um grupo por contexto, e o item `inc06-collector-redige-cpf-e-salario` reprova com a configuração antiga.

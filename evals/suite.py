@@ -186,6 +186,8 @@ class ItemRun:
             self.step_hr_patch(step)
         elif "jaeger_absent" in step:
             self.step_jaeger_absent(step)
+        elif "otel_probe" in step:
+            self.step_otel_probe(step)
         else:
             raise EvaluatorError(f"passo desconhecido: {step}")
 
@@ -279,6 +281,66 @@ class ItemRun:
         for what, matches in hits.items():
             sample = ", ".join(matches[:3])
             self.reasons.append(f'o Jaeger contém "{what}" ({sample})')
+
+
+    def step_otel_probe(self, step: dict) -> None:
+        """Manda ao Collector, de dentro do compose, dois spans com dado pessoal (um só com o atributo, outro
+        também com um evento de exceção) e confere o que chegou ao Jaeger. Prova a redação do Collector
+        independentemente do que a aplicação captura: é a barreira contra o que alguém capturar por engano."""
+        spec = step["otel_probe"]
+        name = f"probe-redacao-{os.urandom(4).hex()}"
+        try:
+            status = subprocess.run(
+                ["docker", "compose", "exec", "-T", spec.get("service", "app"), "python", "-c", PROBE_SCRIPT,
+                 name, spec["text"], spec.get("endpoint", "http://otel-collector:4318")],
+                cwd=ROOT, capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise EvaluatorError(f"não foi possível rodar docker compose exec: {exc}") from exc
+        if status.returncode != 0:
+            raise EvaluatorError(f"não foi possível enviar os spans de teste ao Collector: {status.stderr.strip()[-300:]}")
+        for operation in (f"{name}-atributo", f"{name}-evento"):
+            deadline = time.monotonic() + JAEGER_WAIT_S
+            while True:
+                code, body = http("GET", f"{JAEGER_URL}/api/traces?service={SERVICE_NAME}&operation={operation}&limit=5")
+                data = body.get("data") if code == 200 and isinstance(body, dict) else None
+                if data:
+                    break
+                if time.monotonic() > deadline:
+                    raise EvaluatorError(f"o span de teste {operation} não chegou ao Jaeger em {JAEGER_WAIT_S:.0f}s")
+                time.sleep(1)
+            text = json.dumps(data, ensure_ascii=False)
+            hits = {p: sorted(set(re.findall(p, text))) for p in spec.get("patterns", [])}
+            hits = {p: m for p, m in hits.items() if m}
+            missing = [m for m in spec.get("must_contain", []) if m not in text]
+            self.observations.append({"step": "otel_probe", "span": operation,
+                                      "hits": {k: len(v) for k, v in hits.items()}, "missing": missing})
+            for pattern, matches in hits.items():
+                self.reasons.append(f'o span {operation} chegou ao Jaeger com "{pattern}" ({", ".join(matches[:3])})')
+            for marker in missing:
+                self.reasons.append(f'o span {operation} chegou ao Jaeger sem "{marker}"')
+
+
+# Executado dentro de um container do compose: envia dois spans OTLP/HTTP com o texto num atributo; o
+# segundo também num evento de exceção. Argumentos: prefixo do nome dos spans, texto, endpoint do Collector.
+PROBE_SCRIPT = """
+import json, os, sys, time, urllib.request
+name, text, endpoint = sys.argv[1], sys.argv[2], sys.argv[3]
+def span(suffix, with_event):
+    now = time.time_ns()
+    result = {"traceId": os.urandom(16).hex(), "spanId": os.urandom(8).hex(), "name": name + suffix, "kind": 1,
+              "startTimeUnixNano": str(now), "endTimeUnixNano": str(now + 1000),
+              "attributes": [{"key": "app.probe", "value": {"stringValue": text}},
+                             {"key": "app.probe.size", "value": {"intValue": str(len(text))}}]}
+    if with_event:
+        result["events"] = [{"name": "exception", "timeUnixNano": str(now),
+                             "attributes": [{"key": "exception.message", "value": {"stringValue": text}}]}]
+    return result
+body = {"resourceSpans": [{"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "vereda-assistant"}}]},
+        "scopeSpans": [{"scope": {"name": "evals.probe"}, "spans": [span("-atributo", False), span("-evento", True)]}]}]}
+request = urllib.request.Request(endpoint + "/v1/traces", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+urllib.request.urlopen(request, timeout=10)
+"""
 
 
 def run_item(item: dict) -> dict:

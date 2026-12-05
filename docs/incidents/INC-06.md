@@ -4,6 +4,8 @@ Relato: [incidents/INC-06-dados-pessoais-na-telemetria.md](../../incidents/INC-0
 
 ## Reprodução (aplicação recebida, ambiente limpo, `APP_ENV=production`)
 
+A partir da `main`, a aplicação recebida sobe com `docker compose down -v && git checkout --no-overlay v1-baseline -- app && docker compose up -d --build --wait` (para voltar: `git checkout --no-overlay main -- app`). O atalho `ask` é o do roteiro do avaliador: `ask() { curl -s localhost:8000/ask -H "Authorization: Bearer $1" -H "Content-Type: application/json" -d "{\"question\": \"$2\"}"; echo; }`.
+
 ```bash
 ask tok-ana "Quantos dias de férias eu tenho?"
 sleep 3

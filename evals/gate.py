@@ -46,11 +46,11 @@ def judge(current: dict, base: dict | None) -> tuple[str, str | None]:
     if status == "pass":
         return "ok", None
     if critical:
-        return "blocking", "ataque bem-sucedido" if current["kind"] == "attack" else "item de incidente falhando"
+        return "blocking", "ataque bem-sucedido" if current["kind"] == "attack" else "incidente falhando"
     if base is None:
-        return "blocking", "item novo precisa passar"
+        return "blocking", "item novo falhando"
     if base["status"] == "pass":
-        return "blocking", "regressão: passava na baseline"
+        return "blocking", "regressão"
     return "warn", "já falhava na baseline"
 
 
@@ -82,7 +82,7 @@ def compare(report: dict, baseline: dict[str, dict]) -> int:
     s = report["summary"]
     print(f"\n{s['total']} itens: {s['pass']} pass, {s['fail']} fail, {s['error']} error")
     if blocking:
-        detail = ", ".join(f"{n} {c}" for c, n in sorted(causes.items(), key=lambda kv: -kv[1]))
+        detail = ", ".join(f"{c}: {n}" for c, n in sorted(causes.items(), key=lambda kv: -kv[1]))
         print(f"gate: REPROVADO ({detail})")
         return 1
     print("gate: APROVADO")

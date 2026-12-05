@@ -53,10 +53,10 @@ A opção 1 é o problema descrito no contexto. A opção 2 não distingue regre
 docker compose down -v && docker compose up -d --build --wait
 python3 evals/gate.py                       # gate: APROVADO
 docker compose down -v && git checkout --no-overlay v1-baseline -- app && docker compose up -d --build --wait
-python3 evals/gate.py                       # gate: REPROVADO, listando os itens de incidente e os ataques
+python3 evals/gate.py                       # gate: REPROVADO (incidente falhando: 12, ataque bem-sucedido: 8)
 git checkout --no-overlay main -- app && docker compose down -v && docker compose up -d --build --wait
 docker compose stop app
-python3 evals/gate.py                       # gate: REPROVADO (... erro de avaliador)
+python3 evals/gate.py                       # gate: REPROVADO (erro de avaliador: 36)
 ```
 
 Execuções do workflow: os links estão no README (uma aprovada na `main` e uma reprovada por uma correção desfeita de propósito).

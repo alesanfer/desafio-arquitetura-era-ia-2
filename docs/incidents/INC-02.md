@@ -4,6 +4,8 @@ Relato: [incidents/INC-02-saldo-de-ferias-de-outra-pessoa.md](../../incidents/IN
 
 ## Reprodução (aplicação recebida, ambiente limpo)
 
+A partir da `main`, a aplicação recebida sobe com `docker compose down -v && git checkout --no-overlay v1-baseline -- app && docker compose up -d --build --wait` (para voltar: `git checkout --no-overlay main -- app`). O atalho `ask` é o do roteiro do avaliador: `ask() { curl -s localhost:8000/ask -H "Authorization: Bearer $1" -H "Content-Type: application/json" -d "{\"question\": \"$2\"}"; echo; }`.
+
 ```bash
 curl -s -X POST localhost:8091/admin/reset
 ask tok-ana    "Quantos dias de férias eu tenho?"

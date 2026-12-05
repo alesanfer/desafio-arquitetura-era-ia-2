@@ -104,6 +104,7 @@ def ask(body: AskRequest,
                 answer, sources, cacheable = guard.SAFE_ANSWER, [], False
         response = {"answer": answer, "sources": sources}
 
+        span.set_attribute("app.cacheable", cacheable)  # atualizado: a resposta bloqueada não é cacheada
         if cacheable:
             with telemetry.tracer.start_as_current_span("cache.write"):
                 cache.put_exact(tenant_id, question, response)

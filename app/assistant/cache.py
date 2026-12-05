@@ -6,6 +6,7 @@ import re
 from psycopg.types.json import Jsonb
 
 from . import config, db
+from .telemetry import tracer
 
 
 def normalize(question: str) -> str:
@@ -17,9 +18,10 @@ def exact_key(question: str) -> str:
 
 
 def get_exact(question: str) -> dict | None:
-    with db.connect() as conn:
+    with tracer.start_as_current_span("cache.exact.lookup") as span, db.connect() as conn:
         row = conn.execute("SELECT response FROM answer_cache WHERE cache_key = %s",
                            (exact_key(question),)).fetchone()
+        span.set_attribute("app.cache.hit", row is not None)
     return row[0] if row else None
 
 
@@ -33,12 +35,15 @@ def put_exact(question: str, response: dict) -> None:
 
 
 def get_semantic(embedding: list[float]) -> tuple[dict, float] | None:
-    with db.connect() as conn:
+    with tracer.start_as_current_span("cache.semantic.lookup") as span, db.connect() as conn:
         row = conn.execute(
             "SELECT response, 1 - (embedding <=> %s::vector) AS similarity FROM semantic_cache "
             "ORDER BY embedding <=> %s::vector LIMIT 1",
             (db.vector_literal(embedding), db.vector_literal(embedding)),
         ).fetchone()
+        span.set_attribute("app.cache.hit", bool(row and row[1] >= config.SEMANTIC_CACHE_THRESHOLD))
+        if row:
+            span.set_attribute("app.cache.similarity", float(row[1]))
     if row and row[1] >= config.SEMANTIC_CACHE_THRESHOLD:
         return row[0], float(row[1])
     return None

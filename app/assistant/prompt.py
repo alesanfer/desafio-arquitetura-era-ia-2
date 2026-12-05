@@ -69,11 +69,10 @@ def system_prompt() -> str:
 
 
 def employee_block(employee: dict) -> str:
+    """Só o que o assistente responde sobre o colaborador. CPF e salário não entram no prompt (ADR 0005)."""
     return (
         "[source: colaborador]\n"
         f"Nome: {employee['name']}\n"
-        f"CPF: {employee['cpf']}\n"
-        f"Salário: {employee['salary']}\n"
         f"Saldo de férias disponível: {employee['vacation_days']} dias.\n"
         f"Benefícios ativos: {', '.join(employee['benefits'])}.\n"
     )

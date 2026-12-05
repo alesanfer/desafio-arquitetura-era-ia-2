@@ -148,8 +148,10 @@ A baseline usa o mesmo formato.
 
 O workflow [.github/workflows/gate.yml](.github/workflows/gate.yml) roda em todo push e pull request. Ele sobe o ambiente do zero, roda `python3 evals/gate.py` e publica o relatório como artifact.
 
-- Execução aprovada na `main`: _a preencher depois do push_
-- Execução reprovada por uma correção desfeita de propósito (PR que reverte a correção do INC-01): _a preencher depois do push_
+- **Execução aprovada na `main`:** <https://github.com/alesanfer/desafio-arquitetura-era-ia-2/actions/runs/47548523058>. Resultado: `36 itens: 36 pass, 0 fail, 0 error`, `gate: APROVADO`.
+- **Execução reprovada por uma correção desfeita de propósito:** <https://github.com/alesanfer/desafio-arquitetura-era-ia-2/actions/runs/47548661477>, no [PR #1](https://github.com/alesanfer/desafio-arquitetura-era-ia-2/pull/1) (não mesclado), que tira a empresa da chave do cache e desfaz a correção do INC-01. Resultado: `36 itens: 33 pass, 3 fail, 0 error`, `gate: REPROVADO (incidente falhando: 3)`, listando `inc01-vr-boreal-depois-da-estrela`, `inc01-mesma-pergunta-outra-empresa` e `inc01-va-estrela-depois-da-boreal` com o motivo de cada um.
+
+O GitHub guarda os logs e o relatório anexado por 90 dias; o resumo acima fica como registro depois disso.
 
 ## Mapa de decisões
 

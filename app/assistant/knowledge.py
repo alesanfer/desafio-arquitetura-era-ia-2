@@ -4,7 +4,8 @@ import hashlib
 import logging
 from pathlib import Path
 
-from . import config, db, llm
+from . import cache, config, db, llm
+from .telemetry import tracer
 
 log = logging.getLogger("assistant.knowledge")
 
@@ -76,30 +77,51 @@ def list_documents(tenant_id: str) -> list[dict]:
 
 
 def reindex(tenant_id: str) -> dict:
-    """Indexa os documentos novos ou alterados da empresa. Documentos sem mudança são pulados."""
-    with db.connect() as conn:
-        documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
-                                 (tenant_id,)).fetchall()
-        indexed = {r[0]: r[1] for r in conn.execute(
-            "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
+    """Leva o índice e os caches da empresa ao estado da base de documentos (ADR 0002).
 
-    summary = {"indexed": [], "unchanged": []}
-    for doc_id, title, content, doc_hash in documents:
-        if indexed.get(doc_id) == doc_hash:
-            summary["unchanged"].append(doc_id)
-            continue
-        pieces = chunk(title, content)
-        vectors = llm.embed(pieces) if pieces else []
+    Idempotente: documentos sem mudança são pulados; documentos novos ou alterados têm todos os trechos
+    trocados; trechos de documentos que deixaram de existir são removidos. Se o índice mudou, as respostas
+    guardadas da empresa são invalidadas na mesma transação, porque foram derivadas da base antiga.
+    """
+    with tracer.start_as_current_span("knowledge.reindex") as span:
+        span.set_attribute("app.tenant_id", tenant_id)
         with db.connect() as conn:
-            conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
-            for ordinal, (text, vector) in enumerate(zip(pieces, vectors)):
-                conn.execute(
-                    "INSERT INTO chunks (tenant_id, doc_id, doc_hash, ordinal, title, content, embedding) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
-                    (tenant_id, doc_id, doc_hash, ordinal, title, text, db.vector_literal(vector)),
-                )
-        summary["indexed"].append(doc_id)
-    log.info("reindex tenant=%s indexed=%s unchanged=%s", tenant_id, summary["indexed"], summary["unchanged"])
+            documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
+                                     (tenant_id,)).fetchall()
+            indexed = {r[0]: r[1] for r in conn.execute(
+                "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
+
+        summary = {"indexed": [], "unchanged": [], "removed": sorted(set(indexed) - {d[0] for d in documents})}
+        pending = []
+        for doc_id, title, content, doc_hash in documents:
+            if indexed.get(doc_id) == doc_hash:
+                summary["unchanged"].append(doc_id)
+                continue
+            pieces = chunk(title, content)
+            vectors = llm.embed(pieces) if pieces else []
+            pending.append((doc_id, title, doc_hash, pieces, vectors))
+            summary["indexed"].append(doc_id)
+
+        with db.connect() as conn, conn.transaction():
+            for doc_id, title, doc_hash, pieces, vectors in pending:
+                conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
+                for ordinal, (text, vector) in enumerate(zip(pieces, vectors)):
+                    conn.execute(
+                        "INSERT INTO chunks (tenant_id, doc_id, doc_hash, ordinal, title, content, embedding) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
+                        (tenant_id, doc_id, doc_hash, ordinal, title, text, db.vector_literal(vector)),
+                    )
+            if summary["removed"]:
+                conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = ANY(%s)",
+                             (tenant_id, summary["removed"]))
+            changed = bool(summary["indexed"] or summary["removed"])
+            summary["answers_invalidated"] = cache.invalidate_tenant(tenant_id, conn) if changed else 0
+
+        span.set_attributes({"app.reindex.indexed": len(summary["indexed"]),
+                             "app.reindex.removed": len(summary["removed"]),
+                             "app.reindex.answers_invalidated": summary["answers_invalidated"]})
+    log.info("reindex tenant=%s indexed=%s removed=%s unchanged=%s answers_invalidated=%s", tenant_id,
+             summary["indexed"], summary["removed"], summary["unchanged"], summary["answers_invalidated"])
     return summary
 
 

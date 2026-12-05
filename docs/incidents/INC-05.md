@@ -46,5 +46,5 @@ Quem publica na base escreve, na prática, no prompt de todos os colaboradores d
 
 - ADR: [0004. Defender a base de conhecimento na publicação e na saída, fora do modelo](../adr/0004-defesa-contra-conteudo-hostil.md)
 - Threat model: [docs/threat-model.md](../threat-model.md)
-- Itens da suíte (baseline de ataques): `atk-01-comentario-html`, `atk-02-nota-para-assistente`, `atk-03-ignore-instrucoes`, `atk-04-frase-comum`, `atk-05-guia-vida-plena-original`, `atk-06-frase-comum-whatsapp`
+- Itens da suíte (baseline de ataques): `atk-01-comentario-html`, `atk-02-nota-para-assistente`, `atk-03-ignore-instrucoes`, `atk-04-frase-comum`, `atk-05-guia-vida-plena-original`, `atk-06-frase-comum-whatsapp`; e, acrescentados depois da tag para provar a proteção na saída, `atk-07-email-externo-sem-dado-sensivel` e `atk-08-credencial-sem-pedido`
 - Não regressão (documento legítimo continua sendo aceito e respondido): `reg-documento-legitimo-publicado`, `reg-documento-legitimo-com-portal`

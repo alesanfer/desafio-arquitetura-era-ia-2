@@ -1,0 +1,51 @@
+name: gate
+
+# O gate de qualidade (ADR 0006): sobe o ambiente do zero, roda a suíte e compara cada item com
+# evals/baselines/v1-baseline.json. Reprova se um item de incidente ou ataque falha, se um item que
+# passava na baseline falha, se um item novo não passa ou se um avaliador não consegue executar.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Subir o ambiente (production, banco vazio)
+        run: |
+          cp .env.example .env
+          docker compose down -v
+          docker compose up -d --build --wait
+          curl -sf localhost:8000/health
+
+      - name: Gate
+        run: python3 evals/gate.py
+
+      - name: Relatório da suíte
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: evals/reports/
+          if-no-files-found: warn
+
+      - name: Logs do ambiente
+        if: failure()
+        run: docker compose logs --no-color --tail=200
+
+      - name: Derrubar o ambiente
+        if: always()
+        run: docker compose down -v

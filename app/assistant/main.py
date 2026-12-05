@@ -4,11 +4,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 
-from . import cache, db, hr, knowledge, llm, retrieval, telemetry
+from . import cache, db, guard, hr, knowledge, llm, retrieval, telemetry
 from .prompt import build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+log = logging.getLogger("assistant")
 
 
 @asynccontextmanager
@@ -91,6 +92,16 @@ def ask(body: AskRequest,
         titles = {c["doc_id"]: c["title"] for c in chunks}
         sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
                    if doc_id in titles]
+
+        # Última barreira antes do colaborador (ADR 0004): a resposta não pede credencial nem manda dado
+        # pessoal para fora, venha de onde vier. A resposta bloqueada não é guardada nos caches.
+        with telemetry.tracer.start_as_current_span("guard.answer") as guard_span:
+            violation = guard.check_answer(answer)
+            guard_span.set_attribute("app.guard.blocked", violation is not None)
+            if violation:
+                guard_span.set_attribute("app.guard.rule", violation)
+                log.warning("resposta bloqueada tenant=%s regra=%s fontes=%s", tenant_id, violation, cited)
+                answer, sources, cacheable = guard.SAFE_ANSWER, [], False
         response = {"answer": answer, "sources": sources}
 
         if cacheable:
@@ -117,6 +128,19 @@ def publish_document(body: DocumentRequest,
                      x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
+    # Quem publica na base escreve no prompt de todos os colaboradores: o documento hostil é recusado com o
+    # motivo e nunca chega ao índice (ADR 0004). Documento legítimo segue sem passo manual.
+    with telemetry.tracer.start_as_current_span("guard.document") as span:
+        span.set_attribute("app.tenant_id", tenant_id)
+        reasons = guard.check_document(body.title, body.content)
+        span.set_attribute("app.guard.rejected", bool(reasons))
+        if reasons:
+            span.set_attribute("app.guard.rules", [r["rule"] for r in reasons])
+    if reasons:
+        log.warning("documento recusado tenant=%s doc_id=%s regras=%s", tenant_id, body.doc_id,
+                    [r["rule"] for r in reasons])
+        raise HTTPException(status_code=422, detail={"error": "documento recusado", "doc_id": body.doc_id,
+                                                     "reasons": reasons})
     knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
     return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
 

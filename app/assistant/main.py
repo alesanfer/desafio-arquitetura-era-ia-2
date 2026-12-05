@@ -58,21 +58,30 @@ def ask(body: AskRequest,
         span.set_attribute("app.employee_id", x_employee_id or "")
         telemetry.set_content(span, "app.question", question)
 
-        cached = cache.get_exact(tenant_id, question)
-        if cached is not None:
-            span.set_attribute("app.origin", "exact_cache")
-            return {**cached, "origin": "exact_cache"}
+        # Resposta pessoal depende de quem pergunta e do estado do hr-fake agora: não é reaproveitável,
+        # então não é lida nem gravada nos caches (ADR 0001).
+        personal = hr.is_personal(question)
+        span.set_attribute("app.personal", personal)
+        cacheable = not personal
+        span.set_attribute("app.cacheable", cacheable)
+
+        if cacheable:
+            cached = cache.get_exact(tenant_id, question)
+            if cached is not None:
+                span.set_attribute("app.origin", "exact_cache")
+                return {**cached, "origin": "exact_cache"}
 
         embedding = llm.embed([question])[0]
-        semantic = cache.get_semantic(tenant_id, embedding)
-        if semantic is not None:
-            response, similarity = semantic
-            span.set_attribute("app.origin", "semantic_cache")
-            span.set_attribute("app.semantic_similarity", similarity)
-            return {**response, "origin": "semantic_cache"}
+        if cacheable:
+            semantic = cache.get_semantic(tenant_id, embedding)
+            if semantic is not None:
+                response, similarity = semantic
+                span.set_attribute("app.origin", "semantic_cache")
+                span.set_attribute("app.semantic_similarity", similarity)
+                return {**response, "origin": "semantic_cache"}
 
         employee = None
-        if x_employee_id and hr.is_personal(question):
+        if personal and x_employee_id:
             employee = hr.get_employee(tenant_id, x_employee_id)
         chunks = retrieval.search(tenant_id, embedding)
         messages = build_messages(tenant_id, question, chunks, employee)
@@ -84,9 +93,10 @@ def ask(body: AskRequest,
                    if doc_id in titles]
         response = {"answer": answer, "sources": sources}
 
-        with telemetry.tracer.start_as_current_span("cache.write"):
-            cache.put_exact(tenant_id, question, response)
-            cache.put_semantic(tenant_id, question, embedding, response)
+        if cacheable:
+            with telemetry.tracer.start_as_current_span("cache.write"):
+                cache.put_exact(tenant_id, question, response)
+                cache.put_semantic(tenant_id, question, embedding, response)
 
         span.set_attribute("app.origin", "model")
         span.set_attribute("app.total_tokens", usage.get("total_tokens", 0))
